@@ -1,0 +1,10 @@
+node_modules/
+__pycache__/
+.wrangler/
+# Written by each extraction, and kept on the data branch
+history/
+site/data/news.json
+site/data/company.json
+site/data/market.json
+site/data/prices.json
+site/data/runs.json
