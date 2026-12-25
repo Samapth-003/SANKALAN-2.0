@@ -55,3 +55,19 @@ test('the chat', async () => {
   const full = {...env, AI: {run: async () => { throw Error('4006: you have used up your daily free allocation of 10,000 neurons'); }}};
   assert.equal((await worker.fetch(post('/chat', {question: 'a', items: 'x'}), full)).status, 429);
 });
+
+test('the clock', async t => {
+  const look = async (now, last, broken) => {
+    t.mock.timers.enable({apis: ['Date'], now: at(now)}); let sent = 0, p;
+    globalThis.fetch = async (u, o = {}) => { u = String(u);
+      if (u.includes('/data/')) return broken ? new Response('', {status: 404}) : Response.json(u.includes('runs.json') ? [{time: last + ':30+05:30'}] : {holidays});
+      if (o.method === 'POST') sent++; return Response.json({workflow_runs: []}); };
+    worker.scheduled({}, env, {waitUntil: x => { p = x; }}); await p; t.mock.timers.reset(); return sent;
+  };
+  assert.equal(await look('2026-12-24T10:05', '2026-12-24T10:00'), 1, 'market hours, 5 minutes later');
+  assert.equal(await look('2026-12-24T16:00', '2026-12-24T15:30'), 0, 'after hours, too soon');
+  assert.equal(await look('2026-12-25T11:00', '2026-12-25T06:30'), 0, 'holiday, too soon');
+  assert.equal(await look('2026-12-26T12:00', '2026-12-26T02:00'), 1, 'weekend, 9 hours passed');
+  assert.equal(await look('2026-12-24T10:05', '', true), 1, 'site unreadable in market hours');
+  assert.equal(await look('2026-12-24T20:05', '', true), 0, 'site unreadable outside them');
+});

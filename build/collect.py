@@ -197,7 +197,7 @@ def yahoo(sym, rng='1mo'):
     m = r['meta']; tz = timezone(timedelta(seconds=m.get('gmtoffset', 0)))
     day = lambda t: datetime.fromtimestamp(t, tz).date().isoformat()
     bars = [[day(t), c] for t, c in zip(r.get('timestamp', []), r['indicators']['quote'][0].get('close', [])) if c is not None]
-    return m['regularMarketPrice'], m['regularMarketTime'], day(m['regularMarketTime']), bars
+    return m['regularMarketPrice'], m['regularMarketTime'], day(m['regularMarketTime']), bars, m.get('regularMarketChangePercent')
 
 def quote(q):
     group, label, unit, sym = q
@@ -211,13 +211,14 @@ def quote(q):
                 if abs(c[0] - price) < .011: got = c; break
             if not got: return label, None, 'no matching contract'
         else: got = yahoo(sym)
-        last, at, today, bars = got
+        last, at, today, bars, moved = got
         if bars and bars[-1][0] >= today: last = bars.pop()[1]                   # today's bar carries the latest or closing price
         prev = bars[-1][1] if bars else None
         k = 100 if 'yen' in label else 1
         x = dict(group=group, label=label, unit=unit, value=round(last * k, 4), time=datetime.fromtimestamp(at, IST).isoformat(timespec='seconds'), seen=STAMP,
                  source='Yahoo Finance', url='https://finance.yahoo.com/quote/' + urllib.parse.quote(sym + ('=F' if sym in ('BZ', 'CL') else '')))
         if prev: x['change'], x['pct'] = round((last - prev) * k, 4), round((last / prev - 1) * 100, 2)
+        elif moved is not None: x['change'], x['pct'] = round((last - last / (1 + moved / 100)) * k, 4), round(moved, 2)   # no daily history: the source's own change
         x['days'] = [[d, round(c * k, 4)] for d, c in bars[-22:]] + [[today, x['value']]]
         return label, x, None
     except Exception as e: return label, None, f'{type(e).__name__}: {e}'[:160]

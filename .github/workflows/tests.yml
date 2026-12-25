@@ -1,0 +1,18 @@
+# Checks the timetable, the button and the chat after every change to the code.
+name: Tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: node --check site/app.js && node --test tests/*.mjs
