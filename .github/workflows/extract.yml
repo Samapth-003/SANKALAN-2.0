@@ -1,0 +1,77 @@
+# One extraction: reads the sources, saves the result on the data branch, and puts the site online.
+# The Cloudflare helper in cloud/ starts this on time. The schedule below is a safety net,
+# because GitHub starts scheduled runs late and skips many. Runs that are not due stop at once.
+name: Extract information
+on:
+  workflow_dispatch:
+  schedule:                       # UTC. India is 5 hours 30 minutes ahead.
+    - cron: "*/5 4-9 * * 1-5"     # 9:30 am to 3:25 pm
+    - cron: "0 10 * * 1-5"        # 3:30 pm
+    - cron: "17 * * * *"
+  push:
+    branches: [main]
+    paths: ["site/**", "build/collect.py", ".github/workflows/extract.yml"]
+permissions:
+  contents: write                 # to save on the data branch
+  pages: write
+  id-token: write
+  actions: write                  # only to keep the schedule switched on
+concurrency:
+  group: extract
+jobs:
+  extract:
+    # While the repository is private, only runs started by hand or by the helper use its free minutes
+    if: github.event_name != 'schedule' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          ref: data
+          path: saved
+      - id: collect
+        name: Read the sources
+        run: |
+          cp saved/data/*.json site/data/
+          cp -r saved/history .
+          python3 build/collect.py ${{ github.event_name == 'schedule' && '--if-due' || '' }}
+      - name: Save the result
+        if: steps.collect.outputs.ran == 'yes'
+        run: |
+          cp site/data/{news,company,market,prices,runs}.json saved/data/
+          cp history/* saved/history/
+          cd saved
+          git config user.name "sankalan-extractor"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          # One commit, replaced each time, so the repository does not grow with every run
+          git commit -q --amend --reset-author -m "Extraction of $(TZ=Asia/Kolkata date '+%d %b %Y, %H:%M') IST"
+          git push -q --force origin HEAD:data
+      - id: pages
+        name: Check that GitHub Pages is on
+        if: steps.collect.outputs.ran == 'yes' && !github.event.repository.private
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null)" = workflow ]; then echo "on=yes" >> "$GITHUB_OUTPUT"
+          else echo "::warning::The information was saved, but the site is not online. In Settings, Pages, set Source to GitHub Actions."; fi
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.pages.outputs.on == 'yes'
+        with:
+          name: page-${{ github.run_attempt }}
+          path: site
+          retention-days: 1
+      - id: deploy
+        if: steps.pages.outputs.on == 'yes'
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: page-${{ github.run_attempt }}
+      - name: Keep the schedule on (GitHub pauses it after 60 quiet days)
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/extract.yml/enable"

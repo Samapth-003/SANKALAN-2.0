@@ -1,0 +1,16 @@
+name = "sankalan"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+keep_vars = true
+
+[vars]
+REPO = "Samapth-003/SAKALAN-2.0"
+SITE = "https://samapth-003.github.io/SAKALAN-2.0"
+MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+
+[ai]
+binding = "AI"
+
+# A look every 5 minutes. worker.js decides whether an extraction is due.
+[triggers]
+crons = ["*/5 * * * *"]
