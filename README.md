@@ -27,7 +27,7 @@ GitHub can also run on its own schedule, but it starts those runs late and skips
 
 Both services are free and need no payment card.
 
-**1. GitHub Pages.** On GitHub's free plan the repository must be public, as this one is. In [Settings, Pages](https://github.com/Samapth-003/SAKALAN-2.0/settings/pages), set **Source** to **GitHub Actions**. Then open **Actions, Extract information** and press **Run workflow**. The site opens at https://samapth-003.github.io/SAKALAN-2.0/
+**1. GitHub Pages.** On GitHub's free plan the repository must be public, as this one is. In [Settings, Pages](https://github.com/Samapth-003/SANKALAN-2.0/settings/pages), set **Source** to **GitHub Actions**. Then open **Actions, Extract information** and press **Run workflow**. The site opens at https://samapth-003.github.io/SANKALAN-2.0/
 
 **2. A key for the helper.** On GitHub, open **Settings, Developer settings, Fine-grained tokens** and create a token for this repository only, with **Actions: Read and write** and nothing else. Note its end date, because the timetable stops when it ends.
 

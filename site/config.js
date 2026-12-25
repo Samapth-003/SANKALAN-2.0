@@ -3,5 +3,5 @@ self.SANKALAN = {
   // Address of the Cloudflare helper in cloud/, such as https://sankalan.YOUR-NAME.workers.dev
   // Without it, "Extract now" opens the run page on GitHub, and the sentiment chat works only inside Claude.
   helper: '',
-  actions: 'https://github.com/Samapth-003/SAKALAN-2.0/actions/workflows/extract.yml',
+  actions: 'https://github.com/Samapth-003/SANKALAN-2.0/actions/workflows/extract.yml',
 };
