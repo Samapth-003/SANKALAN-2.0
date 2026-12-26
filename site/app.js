@@ -1,7 +1,7 @@
 'use strict';
 {
 // The files in data/ are written by build/collect.py. This page re-reads them every minute.
-const FILES = ['news', 'company', 'market', 'members', 'prices', 'runs'];
+const FILES = ['news', 'company', 'market', 'members', 'prices'];
 const C = self.SANKALAN || {}, hosted = !!C.actions;       // config.js: the address of the helper, and the run page
 let D = {}, member = new Map(), byQuote = {}, sources = null;
 
@@ -22,7 +22,7 @@ const chips = (list, val, key) => list.map(([v, l, off]) => `<button class="chip
 
 // ---------- remembered in this browser ----------
 const KEY = 'sankalan-v2';
-const st = {watch: [], country: '', topic: '', body: '', outlet: '', day: '', scope: 'foreign', chat: [], draft: '', choice: {}};
+const st = {watch: [], country: '', topic: '', body: '', outlet: '', day: '', scope: 'foreign', chat: [], draft: '', choice: {}, linkSize: '', linkSet: 'bse', linkFind: ''};
 try { Object.assign(st, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch {}
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch {} };
 let shown = 40, view = '', cap = '', part = '';
@@ -35,7 +35,7 @@ const newsItem = x => `<article class="item"><h3><a href="${web(x.url)}" target=
   <p class="meta">${flag(x)}<span>${esc(x.source)}</span>${times(x)}</p></article>`;
 function companyItem(x) {
   const m = member.get(x.nse), name = m ? nice(m[1]) : x.nse, on = st.watch.includes(x.nse);
-  return `<article class="item"><p class="t">${esc(x.text)}</p><p class="meta">${flag(x)}<span>${esc(name)}${m?.[2] ? ', ' + CAP[m[2]].toLowerCase() : ''}</span>${times(x)}
+  return `<article class="item"><h3>${esc(name)}${m?.[2] ? ` <small>${CAP[m[2]]}</small>` : ''}</h3><p class="t">${esc(x.text)}</p><p class="meta">${flag(x)}${times(x)}
     <a href="${web(x.url)}" target="_blank" rel="noopener" aria-label="Open the filing from ${esc(name)}">Open filing</a>${m ? `<button class="star" data-watch="${esc(x.nse)}" aria-pressed="${on}">${on ? 'Watching' : 'Watch'}</button>` : ''}</p></article>`;
 }
 const list = (items, draw, cls = 'list') => items.length ? `<div class="${cls}">${items.slice(0, shown).map(draw).join('')}</div>${items.length > shown ? `<button class="chip more" data-more>Show ${Math.min(40, items.length - shown)} more</button>` : ''}` : '<p class="empty">Nothing extracted here in the last 7 days.</p>';
@@ -131,11 +131,21 @@ const pages = {
       <div class="row" role="group" aria-label="Channel">${chips([['', 'All channels'], ...tally(all, x => [x.source]).map(([k, n]) => [k, `${k} (${n})`])], st.outlet, 'outlet')}</div>
       ${list(hit, newsItem)}${directory('media', 'Every news channel, with its market pages')}`;
   },
+  links() {
+    if (!official) { fetch('data/links.json').then(r => { if (!r.ok) throw 0; return r.json(); }).then(d => { official = d; if (view === 'links') draw(); }).catch(() => { if (view === 'links') $('#linklist').innerHTML = '<p class="empty">The links did not load. Reload the page to try again.</p>'; }); }
+    const only = D.members.filter(m => /^\d{6}$/.test(m[0])).length;
+    return `<h1>Direct links</h1><p class="lead">Open a company's own announcements, results, press releases and tenders from here, without searching the NSE or BSE website.</p>
+      <p class="lead">Companies that trade only on the BSE are listed first because this site can read just part of their news. The BSE shares about one day of announcements at a time, and blocks automatic reading of the rest.</p>
+      <div class="row" role="group" aria-label="Which companies">${chips([['bse', `Only on the BSE (${only.toLocaleString('en-IN')})`], ['all', `Every company (${D.members.length.toLocaleString('en-IN')})`]], st.linkSet, 'linkSet')}</div>
+      <div class="row" role="group" aria-label="Company size">${chips([['', 'All sizes'], ...['large', 'mid', 'small', 'other'].map(k => [k, SIZE[k]])], st.linkSize, 'linkSize')}</div>
+      <div class="add"><input id="find" type="search" placeholder="Find a company by name, symbol or code" aria-label="Find a company" autocomplete="off" value="${esc(st.linkFind)}"></div>
+      <div id="linklist">${official ? linkList() : '<p class="empty">Loading the links…</p>'}</div>`;
+  },
   watchlist() {
     const hit = D.company.items.filter(x => st.watch.includes(x.nse)), P = D.prices.stocks || {};
     const rows = st.watch.map(s => { const m = member.get(s), p = P[s]; return `<tr><th scope="row">${esc(m ? nice(m[1]) : s)}<small>${esc([s, CAP[m?.[2]]].filter(Boolean).join(', '))}</small></th><td>${p ? `<b>₹${num(p[0])}</b>` : '<span class="mute">No price</span>'}</td><td>${p ? move({pct: p[1]}) : ''}</td><td><button class="star" data-watch="${esc(s)}" aria-label="Remove ${esc(s)}">Remove</button></td></tr>`; });
     return `<h1>Watchlist</h1><p class="lead">Companies you follow, kept in this browser.</p>
-      <div class="add"><input id="add" type="search" placeholder="Add a company by name or NSE symbol" aria-label="Add a company" autocomplete="off"><div class="pick" id="pick" hidden></div></div>
+      <div class="add"><input id="add" type="search" placeholder="Add a company by name, NSE symbol or BSE code" aria-label="Add a company" autocomplete="off"><div class="pick" id="pick" hidden></div></div>
       ${rows.length ? `<div class="scroll"><table class="quotes" style="margin-top:26px"><caption>Prices</caption><tbody>${rows.join('')}</tbody></table></div><p class="stamp">Extracted ${D.prices.seen ? both(D.prices.seen) : 'never'}. Change is from the previous close.</p>
       <h2 class="head">What was extracted about them</h2>${list(hit, companyItem)}` : '<p class="empty">Nothing here yet. Add a company above, or press Watch beside any extracted item.</p>'}`;
   },
@@ -149,28 +159,54 @@ const pages = {
   },
 };
 
-// ---------- indices, each with its company sizes as a menu in the navigation ----------
-const INDEX = {nifty: ['Nifty 50', 'N'], sensex: ['Sensex 30', 'S'], banknifty: ['Bank Nifty', 'B'], companies: ['All NSE companies', '']};
-const SIZE = {large: 'L', mid: 'M', small: 'S'};
-const within = (mark, c) => D.members.filter(m => (!mark || m[3].includes(mark)) && (!c || m[2] === c)).length;
+// ---------- direct links to the official pages of each company ----------
+let official = null;
+function linkList() {
+  const q = st.linkFind.trim().toLowerCase(), hit = D.members.filter(m => (st.linkSet === 'all' || /^\d{6}$/.test(m[0])) && ofSize('companies', st.linkSize, m) && (!q || m[1].toLowerCase().includes(q) || m[0].toLowerCase().startsWith(q) || m[7]?.startsWith(q)));
+  if (!hit.length) return `<p class="empty">No company matches.${st.linkSet === 'bse' ? ' Try "Every company".' : ''}</p>`;
+  const a = (u, l, name, cls = '') => `<a href="${web(u)}" target="_blank" rel="noopener"${cls} aria-label="${esc(l)}, ${esc(name)}">${l}</a>`;
+  return `<p class="stamp">${count(hit.length, 'company', 'companies')}. Links marked "Search" open a Google search, because we have no confirmed page for that company.</p><div class="scroll"><table class="quotes links"><thead><tr><th scope="col">Company</th><th scope="col">Announcements</th><th scope="col">Results</th><th scope="col">Press releases</th><th scope="col">Tenders</th><th scope="col">Company website</th></tr></thead><tbody>${hit.slice(0, shown).map(m => {
+    const [path, pr, tn, ir, home, sme] = official[m[0]] || [], name = nice(m[1]), nse = !/^\d{6}$/.test(m[0]) && encodeURIComponent(m[0]) + '&tabIndex=' + (sme ? 'sme' : 'equity'), bse = path && 'https://www.bseindia.com/stock-share-price/' + path;
+    const two = (n, b) => [nse && a('https://www.nseindia.in/companies-listing/' + n + '?symbol=' + nse, 'NSE', name), bse && a(bse + b, 'BSE', name)].filter(Boolean).join(' ') || '<span class="mute">None</span>';
+    const look = w => a('https://www.google.com/search?q=' + encodeURIComponent(`"${name}" ${w}`), 'Search', name + ' ' + w, ' class="look"');
+    return `<tr><th scope="row">${esc(name)}<small>${esc([m[0], CAP[m[2]]].filter(Boolean).join(', '))}</small></th><td data-l="Announcements">${two('corporate-filings-announcements', '/corp-announcements')}</td><td data-l="Results">${two('corporate-integrated-filing', '/financials-results')}</td><td data-l="Press releases">${pr ? a(pr, 'Open', name) : look('press release')}</td><td data-l="Tenders">${tn ? a(tn, 'Open', name) : look('tender')}</td><td data-l="Website">${home || ir ? [home && a(home, 'Website', name), ir && a(ir, 'Investors', name)].filter(Boolean).join(' ') : '<span class="mute">Not confirmed</span>'}</td></tr>`; }).join('')}</tbody></table></div>${hit.length > shown ? `<button class="chip more" data-more>Show ${Math.min(40, hit.length - shown)} more</button>` : ''}`;
+}
+
+// ---------- company pages, each with its sizes as a menu in the navigation ----------
+// A company is on the Nifty page or the Sensex page, never both. Banks can also be on the Bank Nifty page.
+const INDEX = {nifty: ['Nifty', 'N', 'Nifty 50', 50], sensex: ['Sensex', 'S', 'Sensex 30', 30], banknifty: ['Bank Nifty', 'B', 'Bank Nifty', 14], companies: ['All companies']};
+const SIZE = {index: 'In the index', large: 'Large cap', mid: 'Mid cap', small: 'Small cap', other: 'Size not known'};
+const label = (page, k) => k === 'index' ? 'In the ' + INDEX[page][2] : SIZE[k];
+const onPage = (page, m) => page === 'companies' || !!m && (page === 'banknifty' ? m[3].includes('K') : m[5] === INDEX[page][1]);
+const ofSize = (page, k, m) => !k || (!m ? k === 'other' : k === 'index' ? m[3].includes(INDEX[page][1]) : k === 'other' ? !m[2] : m[2] === k[0].toUpperCase());
+const within = (page, k) => k === 'index' && !INDEX[page][1] ? 0 : D.members.filter(m => onPage(page, m) && ofSize(page, k, m)).length;
+const tier = x => member.get(x.nse)?.[6] ?? 6;
+function about(page) {
+  const [, mark, full, size] = INDEX[page], n = within(page, cap), c = count(n, 'company', 'companies');
+  if (cap === 'index') return n === size ? `All ${n} companies in the ${full} index.` : `${n} of the ${full} companies. The other ${size - n} are under ${mark === 'N' ? 'Sensex' : 'Nifty'}, so that no company appears twice.`;
+  if (cap === 'other') return `${c} whose size is not known, most of them very small.${page === 'nifty' ? '' : ' Many trade only on the BSE, so little of their news can be read here. <a href="#links">Open their official pages</a>.'}`;
+  if (!cap && page === 'companies') return `Every listed Indian company we track, ${n.toLocaleString('en-IN')} in all.`;
+  if (page === 'banknifty') return cap ? `${count(n, 'bank')}, ${SIZE[cap].toLowerCase()}.` : `The 14 Bank Nifty banks first, then ${n - 14} other listed banks.`;
+  const inside = cap && mark ? D.members.filter(m => onPage(page, m) && ofSize(page, cap, m) && m[3].includes(mark)).length : 0;
+  return cap ? `${count(n, SIZE[cap].toLowerCase() + ' company', SIZE[cap].toLowerCase() + ' companies')}${mark ? inside ? `, of which ${inside} are in the ${full} index` : `. None is in the ${full} index, which holds only bigger companies` : ''}.`
+    : `The ${full} companies first, then the rest of the market. A company appears under Nifty or Sensex, not both.`;
+}
 function index(page, quote) {
-  const [title, mark] = INDEX[page], c = SIZE[cap], total = within(mark, c);
-  const all = D.company.items.filter(x => !mark || member.get(x.nse)?.[3].includes(mark)), q = byQuote[quote];
-  const hit = all.filter(x => !c || member.get(x.nse)?.[2] === c), size = c && CAP[c].toLowerCase(), where = mark ? `in the ${title}` : 'listed on the NSE';
-  const mix = Object.entries(CAP).map(([k, l]) => [within(mark, k), l.toLowerCase()]).filter(x => x[0]).map(([n, l]) => `${n.toLocaleString('en-IN')} ${l}`).join(', ');
-  const lead = !c ? `Announcements from the ${count(total, 'company', 'companies')} ${where}: ${mix}${mark ? '' : ', the rest without a size'}.` : total ? `Announcements from the ${count(total, size + ' company', size + ' companies')} ${where}.` : `There are no ${size} companies ${where}.`;
+  const [title] = INDEX[page], q = byQuote[quote], all = D.company.items.filter(x => onPage(page, member.get(x.nse)));
+  const hit = all.filter(x => ofSize(page, cap, member.get(x.nse))).sort((a, b) => tier(a) - tier(b));      // items arrive newest first, and the sort keeps that order inside a tier
   const days = [...new Set(D.company.items.map(x => x.day))].sort().slice(-6), today = lastRun()?.slice(0, 10);
-  const day = days.includes(st.day) ? st.day : days.filter(d => d <= today && all.some(x => x.day === d)).at(-1) || days.at(-1);
+  const day = days.includes(st.day) ? st.day : days.filter(d => d <= today && hit.some(x => x.day === d)).at(-1) || days.filter(d => hit.some(x => x.day === d)).at(-1) || days.at(-1);
   const part = (p, name, when) => { const l = hit.filter(x => x.day === day && x.part === p); return `<section><h2>${name}</h2><p>${when}</p>${list(l, companyItem, '').replace('in the last 7 days', 'for this day')}</section>`; };
-  return `<div class="level"><div><h1>${title}${c ? ` <span class="size">${CAP[c]}</span>` : ''}</h1><p class="lead">${lead}</p>${q ? `<div class="price"><span class="big">${num(q.value)}</span><b>${move(q)}</b></div><p class="stamp">Extracted ${both(q.seen)}. Level as of ${both(q.time)}.</p>` : ''}</div>${q ? svg(q, 'spark') : ''}</div>
+  return `<div class="level"><div><h1>${title}${cap ? ` <span class="size">${label(page, cap)}</span>` : ''}</h1><p class="lead">${about(page)}</p>${q ? `<div class="price"><span class="big">${num(q.value)}</span><b>${move(q)}</b></div><p class="stamp">Extracted ${both(q.seen)}. Level as of ${both(q.time)}.</p>` : ''}</div>${q ? svg(q, 'spark') : ''}</div>
     <div class="days" role="group" aria-label="Trading day">${days.map(d => `<button data-set="day" data-val="${d}" aria-pressed="${d === day}"><b>${date(d, {weekday: 'long'})}</b>${date(d)}, ${count(hit.filter(x => x.day === d).length, 'item')}</button>`).join('')}</div>
     ${D.market.holidays?.[today] ? `<p class="lead">The market is closed today for ${esc(D.market.holidays[today])}. Today's announcements count towards the next pre-market.</p>` : ''}
     <div class="parts">${part('pre', 'Pre-market', 'Before 9:15 am, with weekend and holiday news')}${part('live', 'Market hours', '9:15 am to 3:30 pm')}${part('post', 'Post-market', 'After 3:30 pm')}</div>`;
 }
 
 // ---------- sentiment chat ----------
-const SCOPES = [['foreign', 'Foreign policy news'], ['government', 'Indian government bodies'], ['N', 'Nifty 50 companies'], ['S', 'Sensex 30 companies'], ['B', 'Bank Nifty companies'], ['all', 'All NSE companies'], ['media', 'Indian media'], ['watch', 'My watchlist']];
-const scopeItems = k => ['foreign', 'government', 'media'].includes(k) ? news(k) : D.company.items.filter(x => k === 'all' || (k === 'watch' ? st.watch.includes(x.nse) : member.get(x.nse)?.[3].includes(k)));
+const SCOPES = [['foreign', 'Foreign policy news'], ['government', 'Indian government bodies'], ['nifty', 'Nifty companies'], ['sensex', 'Sensex companies'], ['banknifty', 'Banks'], ['companies', 'All companies'], ['media', 'Indian media'], ['watch', 'My watchlist']];
+if (!SCOPES.some(s => s[0] === st.scope)) st.scope = 'foreign';
+const scopeItems = k => ['foreign', 'government', 'media'].includes(k) ? news(k) : D.company.items.filter(x => k === 'watch' ? st.watch.includes(x.nse) : onPage(k, member.get(x.nse))).sort((a, b) => tier(a) - tier(b));
 const bubble = m => m.role === 'user' ? `<p class="me">${esc(m.text)}</p>` : `<div class="bot">${esc(m.text).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#+ (.+)$/gm, '<b>$1</b>').replace(/\[(\d+(?:, ?\d+)*)\]/g, (s, l) => l.split(/, ?/).map(n => m.refs?.[n] ? `<a href="${web(m.refs[n])}" target="_blank" rel="noopener" aria-label="Open item ${n}">[${n}]</a>` : `[${n}]`).join(' '))}</div>`;
 const RULES = `You are the sentiment reader on SANKALAN, a site that extracts Indian market news. Your only job is to analyse the sentiment of the numbered items given to you.
 - Label sentiment as positive, negative or neutral, and say which words or facts in the item led you to it.
@@ -226,10 +262,10 @@ function reveal(li) {
   li.classList.add('on'); a.setAttribute('aria-expanded', 'true');
 }
 function menus() {
-  for (const [page, [title, mark]] of Object.entries(INDEX)) {
+  for (const [page, [title]] of Object.entries(INDEX)) {
     const a = bar.querySelector(`a[href="#${page}"]`), li = document.createElement('div'), row = (h, l, n) => n ? `<a href="#${h}">${l}<small>${count(n, 'company', 'companies')}</small></a>` : `<p>${l}<small>None</small></p>`;
     li.className = 'sub'; a.replaceWith(li); a.setAttribute('aria-expanded', 'false'); a.setAttribute('aria-controls', 'drop-' + page); a.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>');
-    li.append(a); li.insertAdjacentHTML('beforeend', `<div class="drop" id="drop-${page}" role="group" aria-label="${title} by company size">${row(page, 'All sizes', within(mark))}${Object.entries(SIZE).map(([k, c]) => row(`${page}/${k}`, CAP[c], within(mark, c))).join('')}</div>`);
+    li.append(a); li.insertAdjacentHTML('beforeend', `<div class="drop" id="drop-${page}" role="group" aria-label="${title} by company size">${row(page, 'All', within(page))}${Object.entries(SIZE).filter(([k]) => k !== 'index' && k !== 'other' || within(page, k)).map(([k]) => row(`${page}/${k}`, label(page, k), within(page, k))).join('')}</div>`);
     li.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') { clearTimeout(wait); wait = setTimeout(reveal, open ? 0 : 70, li); } });
     li.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { clearTimeout(wait); wait = setTimeout(close, 220); } });
     li.addEventListener('focusout', e => { if (open === li && e.relatedTarget && !li.contains(e.relatedTarget)) close(); });
@@ -280,10 +316,11 @@ main.addEventListener('keydown', e => { if (e.target.id === 'q' && e.key === 'En
 main.addEventListener('change', e => { if (e.target.id === 'scope') { st.scope = e.target.value; keep(); scope(); } });
 main.addEventListener('input', e => {
   if (e.target.id === 'q') { st.draft = e.target.value; keep(); }
+  if (e.target.id === 'find') { st.linkFind = e.target.value; shown = 40; keep(); if (official) $('#linklist').innerHTML = linkList(); }
   if (e.target.id !== 'add') return;
   const q = e.target.value.trim().toLowerCase(), p = $('#pick');
   const l = q.length < 2 ? [] : D.members.filter(m => m[0].toLowerCase().startsWith(q) || m[1].toLowerCase().includes(q)).sort((a, b) => b[0].toLowerCase().startsWith(q) - a[0].toLowerCase().startsWith(q)).slice(0, 7);
-  p.hidden = q.length < 2; p.innerHTML = l.map(m => `<button type="button" data-add="${esc(m[0])}">${esc(nice(m[1]))} <span class="mute">${esc(m[0])}</span></button>`).join('') || '<p class="empty" style="margin:0">No NSE company matches.</p>';
+  p.hidden = q.length < 2; p.innerHTML = l.map(m => `<button type="button" data-add="${esc(m[0])}">${esc(nice(m[1]))} <span class="mute">${esc(m[0])}</span></button>`).join('') || '<p class="empty" style="margin:0">No listed company matches.</p>';
 });
 
 // ---------- the "Extract now" button ----------
@@ -308,10 +345,11 @@ pull.addEventListener('click', async () => {
 
 // ---------- data ----------
 async function load() {
-  const got = await Promise.all(FILES.map(async f => { const r = await fetch(`data/${f}.json${hosted ? '?t=' + Date.now() : ''}`, {cache: 'no-cache'}); if (!r.ok) throw Error(f); return r.json(); }));
-  const n = Object.fromEntries(FILES.map((f, i) => [f, got[i]])), fresh = n.runs[0]?.time !== D.runs?.[0]?.time;
+  const read = async f => { const r = await fetch(`data/${f}.json${hosted ? '?t=' + Date.now() : ''}`, {cache: 'no-cache'}); if (!r.ok) throw Error(f); return r.json(); };
+  const runs = await read('runs'); if (runs[0]?.time === D.runs?.[0]?.time) return false;       // the small log first, the rest only after a new run
+  const got = await Promise.all(FILES.map(f => D[f] && f === 'members' ? D[f] : read(f))), n = {runs, ...Object.fromEntries(FILES.map((f, i) => [f, got[i]]))};
   D = n; member = new Map(D.members.map(m => [m[0], m])); byQuote = Object.fromEntries(D.market.quotes.map(q => [q.label, q]));
-  return fresh;
+  return true;
 }
 function status() {
   const r = D.runs[0], bad = Object.keys(r.errors || {}).length;

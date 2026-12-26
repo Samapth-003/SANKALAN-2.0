@@ -72,6 +72,7 @@ TOPICS = [
 # NSE subjects that seldom move a price
 ROUTINE = re.compile(r'newspaper|trading window|loss of share|duplicate share|certificate under|reg(ulation)?\.? ?74|investor presentation|analysts?/|con\.? ?call|'
                      r'shareholders? meeting|book closure|esop|esps|compliance|postal ballot|address change|voting result|scrutini|annual general|record date', re.I)
+BSE_ROUTINE = re.compile(r'regulation\s*(29|31|40|7\s?\()|closure of|prohibition of insider trading', re.I)
 QUOTES = [  # group, label, unit, Yahoo symbol
     ('oil', 'Brent crude', '$', 'BZ'), ('oil', 'WTI crude', '$', 'CL'), ('oil', 'Gold', '$', 'GC=F'),
     ('bond', 'US 10-year', '%', '^TNX'), ('bond', 'US 5-year', '%', '^FVX'), ('bond', 'US 30-year', '%', '^TYX'),
@@ -165,7 +166,7 @@ def read_feed(feed):
 def read_nse(days):
     try:
         q = f'&from_date={NOW - timedelta(days=days):%d-%m-%Y}&to_date={NOW:%d-%m-%Y}'
-        out, rows = [], json.loads(get('https://www.nseindia.in/api/corporate-announcements?index=equities' + q))
+        out, rows = [], [r for board in ('equities', 'sme') for r in json.loads(get(f'https://www.nseindia.in/api/corporate-announcements?index={board}{q}'))]
         for r in rows:
             subject = clean(re.sub(r'\s*\((Sub-)?para.*?\)|-XBRL$', '', r['desc'] or '', flags=re.I))
             if ROUTINE.search(subject): continue
@@ -182,6 +183,21 @@ def read_nse(days):
             if k not in seen: seen.add(k); uniq.append(x)
         return 'nse', uniq, None if rows else 'no announcements returned'
     except Exception as e: return 'nse', [], f'{type(e).__name__}: {e}'[:160]
+
+def read_bse():
+    """Companies that trade only on the BSE. The feed carries about one day, so a rare run can miss some. Others are read from the NSE."""
+    try:
+        only = {m[0]: m[1] for m in load('members.json', []) if m[0].isdigit()}
+        rows, out = list(ET.fromstring(get('https://www.bseindia.com/data/xml/announcements.xml').decode('utf-8-sig').strip()).iter('item')), []
+        for i in rows:
+            code, text, link = (i.findtext('scripcode') or '').strip(), clean(i.findtext('description')), (i.findtext('link') or '').strip()
+            if code not in only or not text or ROUTINE.search(text) or BSE_ROUTINE.search(text) or not re.match(r'https?://', link): continue
+            x = dict(id=link, nse=code, subject='BSE filing', text=text, url=link)
+            d = when(i.findtext('pubDate'))
+            if d: x['time'] = d.replace(tzinfo=IST).isoformat(timespec='seconds')
+            out.append(x)
+        return 'bse', out, None if rows else 'no announcements returned'
+    except Exception as e: return 'bse', [], f'{type(e).__name__}: {e}'[:160]
 
 def session(x, holidays):
     """The trading day and part of day an announcement belongs to. After-close news on a day off counts for the next opening."""
@@ -276,6 +292,7 @@ def main():
     old_quotes = {q['label']: q for q in market.get('quotes', [])}
     with ThreadPoolExecutor(12) as pool:
         nse = pool.submit(read_nse, 2 if comp['items'] and runs and NOW - datetime.fromisoformat(runs[0]['time']) < timedelta(days=1.5) else KEEP_DAYS)
+        bse = pool.submit(read_bse)
         rbi = pool.submit(rbi_rates)
         hol = pool.submit(lambda: json.loads(get('https://www.nseindia.in/api/holiday-master?type=trading'))['CM'])
         state = pool.submit(lambda: json.loads(get('https://www.nseindia.in/api/marketStatus')))
@@ -293,7 +310,9 @@ def main():
     items, new, upd = merge(news['items'], filter(dated, once.values()), ('title', 'text'))
     _, cgot, err = nse.result()
     if err: errors['nse'] = err
-    citems, cnew, cupd = merge(comp['items'], filter(dated, cgot), ('subject', 'text'))
+    _, bgot, err = bse.result()
+    if err: errors['bse'] = err
+    citems, cnew, cupd = merge(comp['items'], filter(dated, cgot + bgot), ('subject', 'text'))
     # fact-checks of the last 30 days, then sort every story
     checks = {c['url']: c for c in news.get('checks', []) if at(c) > NOW - timedelta(days=30)}
     for fid, found, err in checked:

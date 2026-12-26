@@ -89,7 +89,34 @@ for r in rows(directory, 'Listed equities', 3):
     if sym: d.update(latest.get(sym, {}))
     d.update(extra.get(sym) or extra.get(code) or {})
     cos.append({a: b for a, b in d.items() if b})
-# short list the live pages load: symbol, name, size, indices (N Nifty 50, S Sensex, B Bank Nifty), sector
-write('members.json', [[c['nse'], c['name'], c.get('size', '')[:1] if c.get('size') in ('Large cap', 'Mid cap', 'Small cap') else '',
-    ''.join(k for k, v in (('N', 'NIFTY 50'), ('S', 'SENSEX'), ('B', 'NIFTY Bank')) if v in c.get('index', [])), c.get('sector', '')] for c in cos if c.get('nse')])
+# The short list the live pages load, one row per listed company, in order of priority:
+# NSE symbol (BSE code if it trades only there), name, size (L, M, S or empty), indices (N Nifty 50, S Sensex, B Bank Nifty, K any bank),
+# sector, page (N Nifty, S Sensex), priority (0 first, 6 last), BSE code if it trades on both.
+ranked = {r['NSE symbol']: r for r in rows(CO / 'Indian-companies-by-market-cap.xlsx', 'All ranked companies', 0)}
+sheet = {r['NSE symbol']: k for k, s in (('N', 'Nifty 50'), ('S', 'Sensex 30')) for r in rows(SRC / 'SANKALAN_Nifty_Sensex_Bank_Nifty.xlsx', s, 3)}
+live, turn = [], collections.Counter()
+traded = {str(r['BSE code']): i for i, r in enumerate(rows(CO / 'Indian-companies-by-market-cap.xlsx', 'BSE-only companies', 0))}      # most traded first
+rank = lambda c: ranked[c['nse']]['Rank'] if c.get('nse') in ranked else 10 ** 6 + traded.get(c.get('bse'), 10 ** 5)
+for c in sorted(cos, key=lambda c: (rank(c), c['name'])):
+    sym, size = c.get('nse'), {'Large cap': 'L', 'Mid cap': 'M', 'Small cap': 'S'}.get(c.get('size'), '')
+    idx = ''.join(k for k, v in (('N', 'NIFTY 50'), ('S', 'SENSEX'), ('B', 'NIFTY Bank')) if v in c.get('index', []))
+    if 'B' in idx or (sym in ranked and re.fullmatch(r'(Private|Public) Sector Bank|Other Bank', ranked[sym]['Industry'] or '')): idx += 'K'
+    # Each company is on one page only. Index members follow the workbook. Others go by where they trade, and those on both exchanges take turns.
+    if sym in sheet: page = sheet[sym]
+    elif not sym: page = 'S'
+    elif not c.get('bse'): page = 'N'
+    else: page = 'NS'[turn[size] % 2]; turn[size] += 1
+    first = sym == 'RELIANCE' or c['name'].startswith('Adani ')
+    tier = 0 if first else 1 if set(idx) & set('NSB') else 2 if size == 'L' else 3 if size == 'M' else 4 if rank(c) <= 500 else 5 if size else 6
+    live.append([sym or c['bse'], c['name'], size, idx, c.get('sector', ''), page, tier] + ([c['bse']] if sym and c.get('bse') else []))
+write('members.json', sorted(live, key=lambda m: m[6]))
+# Official pages of each company, for the Direct links page: BSE address, press releases, tenders, investor page, website, and 1 if on the NSE's SME board.
+# Websites that the workbook only guessed are left out.
+site = {}
+it = openpyxl.load_workbook(CO / 'Indian-companies-by-market-cap.xlsx')['All ranked companies'].iter_rows(); head = [c.value for c in next(it)]
+for row in it:
+    c = dict(zip(head, row))
+    if c['Website source'].value in ('NSE company directory', 'Company site (web search)') and c['Company website'].hyperlink: site[c['NSE symbol'].value] = c['Company website'].hyperlink.target
+(OUT / 'links.json').write_text('{\n' + ',\n'.join(json.dumps(c.get('nse') or c['bse']) + ':' + json.dumps([c.get('bsePath', ''), c.get('pr', ''), c.get('tn', ''), c.get('ir', ''), site.get(c.get('nse'), ''), c.get('sme', 0)], separators=(',', ':')) for c in cos) + '\n}\n')
+print('links.json', sum(bool(c.get('pr')) for c in cos), 'press pages', sum(bool(c.get('tn')) for c in cos), 'tender pages', len(site), 'websites')
 print('odd BSE links', miss, 'dup ids', len(cos) - len({c.get('id') for c in cos}), 'sector', sum('sector' in c for c in cos))

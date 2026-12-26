@@ -34,6 +34,12 @@ The panel on the first page counts every news story of the last 7 days. `build/j
 
 Topics and the trust in each publisher are in `build/topics.json`. Edit that file to change what matters to the team.
 
+## Companies
+
+`site/data/members.json` has every listed company once, in order of priority: Reliance Industries and the Adani companies, index members, large cap, mid cap, the main small caps, then the rest. A company is on the Nifty page or the Sensex page, never both. Index members follow the project's workbook. Companies on one exchange go with that exchange, and those on both take turns by size. Being on a page does not make a company a member of the index: the page says which ones are.
+
+Announcements come from the NSE (main and SME boards), and from the BSE's feed for companies that trade only there. That feed holds about one day, so **Direct links** gives the official pages of every company, from `site/data/links.json`.
+
 ## Set it up
 
 Both services are free and need no payment card.
@@ -58,7 +64,7 @@ Never put the key in a file here, in the site, or in a chat.
 - `site/`: the pages, with no build step. `config.js` has the settings.
 - `build/collect.py`: one extraction. Python only, no packages.
 - `build/judge.py` and `build/topics.json`: how stories are sorted.
-- `build/build_data.py`: rebuilds `members.json` (company sizes and indices) and `sources.json` from the Excel workbooks. Needs openpyxl.
+- `build/build_data.py`: rebuilds `members.json` (companies), `links.json` (their official pages) and `sources.json` from the Excel workbooks. Needs openpyxl.
 - `cloud/`: the helper for the timetable, the button and the chat.
 - `.github/workflows/extract.yml`: what GitHub runs.
 
