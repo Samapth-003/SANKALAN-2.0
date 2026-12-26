@@ -15,4 +15,4 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - run: node --check site/app.js && node --test tests/*.mjs && python3 tests/test_judge.py
+      - run: node --check site/app.js && node --test tests/*.mjs && python3 tests/test_judge.py && python3 tests/test_days.py

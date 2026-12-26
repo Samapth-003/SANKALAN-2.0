@@ -23,6 +23,10 @@ New information is online about a minute or two after a run starts. The timetabl
 
 GitHub can also run on its own schedule, but it starts those runs late and skips many. The workflow keeps that schedule only as a safety net.
 
+## Days on the company pages
+
+A working day is split into pre-market (before 9:15 am), market hours and post-market (after 3:30 pm). News from closed days shares one tab, dated the last closed day before the market reopens, so the team can prepare there. For example, Friday 25 (Christmas), Saturday 26 and Sunday 27 December 2026 are all on the Sunday tab. The rule is `session()` in `build/collect.py`. Holidays come from the NSE.
+
 ## How stories are sorted
 
 The panel on the first page counts every news story of the last 7 days. `build/judge.py` sorts them by fixed rules, without AI:

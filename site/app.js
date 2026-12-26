@@ -191,16 +191,24 @@ function about(page) {
   return cap ? `${count(n, SIZE[cap].toLowerCase() + ' company', SIZE[cap].toLowerCase() + ' companies')}${mark ? inside ? `, of which ${inside} are in the ${full} index` : `. None is in the ${full} index, which holds only bigger companies` : ''}.`
     : `The ${full} companies first, then the rest of the market. A company appears under Nifty or Sensex, not both.`;
 }
+const holiday = d => D.market.holidays?.[d], dayOf = x => (x.time || x.seen).slice(0, 10);
+const shift = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const closed = d => [0, 6].includes(new Date(d + 'T00:00:00Z').getUTCDay()) || !!holiday(d);
+function closedRun(last) { const run = [last]; while (closed(shift(run[0], -1))) run.unshift(shift(run[0], -1)); return run; }   // every closed day up to the one the tab is dated
 function index(page, quote) {
   const [title] = INDEX[page], q = byQuote[quote], all = D.company.items.filter(x => onPage(page, member.get(x.nse)));
   const hit = all.filter(x => ofSize(page, cap, member.get(x.nse))).sort((a, b) => tier(a) - tier(b));      // items arrive newest first, and the sort keeps that order inside a tier
-  const days = [...new Set(D.company.items.map(x => x.day))].sort().slice(-6), today = lastRun()?.slice(0, 10);
-  const day = days.includes(st.day) ? st.day : days.filter(d => d <= today && hit.some(x => x.day === d)).at(-1) || days.filter(d => hit.some(x => x.day === d)).at(-1) || days.at(-1);
-  const part = (p, name, when) => { const l = hit.filter(x => x.day === day && x.part === p); return `<section><h2>${name}</h2><p>${when}</p>${list(l, companyItem, '').replace('in the last 7 days', 'for this day')}</section>`; };
+  const days = [...new Set(D.company.items.map(x => x.day))].sort().slice(-6), today = lastRun()?.slice(0, 10) || '';
+  const day = days.includes(st.day) ? st.day : days.filter(d => hit.some(x => x.day === d)).at(-1) || days.at(-1);
+  const part = (p, name, when, on) => { const l = hit.filter(x => x.day === day && x.part === p && (!on || dayOf(x) === on)); return `<section><h2>${name}</h2><p>${when}</p>${list(l, companyItem, '').replace('in the last 7 days', 'for this day')}</section>`; };
   return `<div class="level"><div><h1>${title}${cap ? ` <span class="size">${label(page, cap)}</span>` : ''}</h1><p class="lead">${about(page)}</p>${q ? `<div class="price"><span class="big">${num(q.value)}</span><b>${move(q)}</b></div><p class="stamp">Extracted ${both(q.seen)}. Level as of ${both(q.time)}.</p>` : ''}</div>${q ? svg(q, 'spark') : ''}</div>
-    <div class="days" role="group" aria-label="Trading day">${days.map(d => `<button data-set="day" data-val="${d}" aria-pressed="${d === day}"><b>${date(d, {weekday: 'long'})}</b>${date(d)}, ${count(hit.filter(x => x.day === d).length, 'item')}</button>`).join('')}</div>
-    ${D.market.holidays?.[today] ? `<p class="lead">The market is closed today for ${esc(D.market.holidays[today])}. Today's announcements count towards the next pre-market.</p>` : ''}
-    <div class="parts">${part('pre', 'Pre-market', 'Before 9:15 am, with weekend and holiday news')}${part('live', 'Market hours', '9:15 am to 3:30 pm')}${part('post', 'Post-market', 'After 3:30 pm')}</div>`;
+    <div class="days" role="group" aria-label="Day">${days.map(d => `<button data-set="day" data-val="${d}" aria-pressed="${d === day}"><b>${date(d, {weekday: 'long'})}</b><span>${date(d)}, ${count(hit.filter(x => x.day === d).length, 'item')}${closed(d) ? '<br>Market closed' : ''}</span></button>`).join('')}</div>
+    ${closed(day || today) ? before(day, today, part) : `<div class="parts">${part('pre', 'Pre-market', 'Before 9:15 am')}${part('live', 'Market hours', '9:15 am to 3:30 pm')}${part('post', 'Post-market', 'After 3:30 pm')}</div>`}`;
+}
+function before(day, today, part) {   // the tab for closed days: all their news in one place, to prepare for the next opening
+  const run = closedRun(day), open = shift(day, 1), long = {weekday: 'long', day: 'numeric', month: 'short'};
+  return `<p class="lead">Everything published while the market is closed, to prepare for ${date(open, long)}, when it opens at 9:15 am.</p>
+    <div class="parts">${run.filter(d => d <= today).map(d => part('closed', date(d, long), holiday(d) ? 'Market holiday: ' + esc(holiday(d)) : 'Weekend', d)).join('')}</div>`;
 }
 
 // ---------- sentiment chat ----------

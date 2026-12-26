@@ -200,13 +200,13 @@ def read_bse():
     except Exception as e: return 'bse', [], f'{type(e).__name__}: {e}'[:160]
 
 def session(x, holidays):
-    """The trading day and part of day an announcement belongs to. After-close news on a day off counts for the next opening."""
+    """The day tab and part of day an announcement belongs to. News from a run of closed days shares one tab, dated the last closed day before the market reopens."""
     d = datetime.fromisoformat(x.get('time') or x['seen'])
     off = lambda day: day.weekday() > 4 or day.isoformat() in holidays
     day = d.date()
     if off(day):
-        while off(day): day += timedelta(days=1)
-        return day.isoformat(), 'pre'
+        while off(day + timedelta(days=1)): day += timedelta(days=1)
+        return day.isoformat(), 'closed'
     t = d.strftime('%H:%M')
     return day.isoformat(), 'pre' if t < '09:15' else 'live' if t < '15:30' else 'post'
 
