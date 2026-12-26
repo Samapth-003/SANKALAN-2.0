@@ -38,6 +38,8 @@ Topics and the trust in each publisher are in `build/topics.json`. Edit that fil
 
 `site/data/members.json` has every listed company once, in order of priority: Reliance Industries and the Adani companies, index members, large cap, mid cap, the main small caps, then the rest. A company is on the Nifty page or the Sensex page, never both. Index members follow the project's workbook. Companies on one exchange go with that exchange, and those on both take turns by size. Being on a page does not make a company a member of the index: the page says which ones are.
 
+Sizes come from the project's workbook, and where it has none, from [AMFI's half-yearly list](https://www.amfiindia.com/otherdata) (30 June 2026). Newer companies on an SME board count as small. The press release and tender pages found by web search are in `build/pages.tsv`: add a line there to add a page.
+
 Announcements come from the NSE (main and SME boards), and from the BSE's feed for companies that trade only there. That feed holds about one day, so **Direct links** gives the official pages of every company, from `site/data/links.json`.
 
 ## Set it up

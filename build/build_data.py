@@ -1,6 +1,6 @@
 """Turns the project's Excel workbooks into the JSON files the site loads.
 Run: python3 -I build_data.py [project-files folder] [output folder]"""
-import sys, re, json, collections
+import sys, re, csv, json, collections
 from pathlib import Path
 import openpyxl
 
@@ -94,11 +94,21 @@ for r in rows(directory, 'Listed equities', 3):
 # sector, page (N Nifty, S Sensex), priority (0 first, 6 last), BSE code if it trades on both.
 ranked = {r['NSE symbol']: r for r in rows(CO / 'Indian-companies-by-market-cap.xlsx', 'All ranked companies', 0)}
 sheet = {r['NSE symbol']: k for k, s in (('N', 'Nifty 50'), ('S', 'Sensex 30')) for r in rows(SRC / 'SANKALAN_Nifty_Sensex_Bank_Nifty.xlsx', s, 3)}
+# Sizes the workbook does not have come from AMFI's official half-yearly list, matched by ISIN, then by exchange symbol (a share split changes the ISIN).
+# A company listed since then counts as small if it trades on an SME board, which is only for small companies. The rest stay without a size.
+amfi, sme = {}, set()
+for r in openpyxl.load_workbook(CO / 'amfi/AverageMarketCapitalization30Jun2026.xlsx', read_only=True).worksheets[0].iter_rows(values_only=True):
+    if str(r[2]).startswith('IN'):
+        for k in (r[2], ('BSE', str(r[3])), ('NSE', str(r[5]))): amfi[k] = {'Large Cap': 'L', 'Mid Cap': 'M', 'Small Cap': 'S'}[r[-1]]
+for r in csv.DictReader(open(CO / 'amfi/bse-daily-2026-12-24.csv')):
+    if r['SctySrs'].strip() in ('M', 'MT', 'MS'): sme.add(r['FinInstrmId'])
+    if ('BSE', r['TckrSymb']) in amfi: amfi[r['FinInstrmId']] = amfi['BSE', r['TckrSymb']]
+def official(c): return amfi.get(c.get('isin')) or amfi.get(('NSE', c.get('nse'))) or amfi.get(c.get('bse')) or ('S' if c.get('sme') or c.get('bse') in sme else '')
 live, turn = [], collections.Counter()
 traded = {str(r['BSE code']): i for i, r in enumerate(rows(CO / 'Indian-companies-by-market-cap.xlsx', 'BSE-only companies', 0))}      # most traded first
 rank = lambda c: ranked[c['nse']]['Rank'] if c.get('nse') in ranked else 10 ** 6 + traded.get(c.get('bse'), 10 ** 5)
 for c in sorted(cos, key=lambda c: (rank(c), c['name'])):
-    sym, size = c.get('nse'), {'Large cap': 'L', 'Mid cap': 'M', 'Small cap': 'S'}.get(c.get('size'), '')
+    sym, size = c.get('nse'), {'Large cap': 'L', 'Mid cap': 'M', 'Small cap': 'S'}.get(c.get('size')) or official(c)
     idx = ''.join(k for k, v in (('N', 'NIFTY 50'), ('S', 'SENSEX'), ('B', 'NIFTY Bank')) if v in c.get('index', []))
     if 'B' in idx or (sym in ranked and re.fullmatch(r'(Private|Public) Sector Bank|Other Bank', ranked[sym]['Industry'] or '')): idx += 'K'
     # Each company is on one page only. Index members follow the workbook. Others go by where they trade, and those on both exchanges take turns.
@@ -113,6 +123,11 @@ write('members.json', sorted(live, key=lambda m: m[6]))
 # Official pages of each company, for the Direct links page: BSE address, press releases, tenders, investor page, website, and 1 if on the NSE's SME board.
 # Websites that the workbook only guessed are left out.
 site = {}
+for line in (Path(__file__).parent / 'pages.tsv').read_text().splitlines():
+    if line and line[0] != '#':
+        k, pr, tn = line.split('|'); c = next(c for c in cos if (c.get('nse') or c['bse']) == k)
+        if pr: c['pr'] = pr
+        if tn: c['tn'] = tn
 it = openpyxl.load_workbook(CO / 'Indian-companies-by-market-cap.xlsx')['All ranked companies'].iter_rows(); head = [c.value for c in next(it)]
 for row in it:
     c = dict(zip(head, row))
