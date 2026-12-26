@@ -113,6 +113,7 @@ summary{font:600 22px/1.3 Newsreader,Georgia,serif;padding:14px 0;cursor:pointer
 .chat aside .chip{display:block;width:100%;text-align:left;margin-top:8px;padding-block:9px}
 #log{display:grid;gap:18px;align-content:start;min-height:280px}
 .me{justify-self:end;background:var(--navy);color:#fff;padding:10px 16px;border-radius:12px 12px 2px 12px;max-width:85%}
+.bot small{display:block;color:var(--mute);font-size:14px;margin-top:8px}
 .bot{border-left:0;white-space:pre-wrap;overflow-wrap:anywhere;padding:2px 0;max-width:75ch}
 #ask{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:20px}
 #ask textarea{height:52px;padding:12px;resize:vertical}#ask button{height:52px;background:var(--navy);color:#fff;border-color:var(--navy)}

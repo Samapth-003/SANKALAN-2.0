@@ -63,7 +63,7 @@ Never put the key in a file here, in the site, or in a chat.
 ## Free limits
 
 - GitHub does not charge for these runs in a public repository.
-- The chat uses Cloudflare's free daily allowance, roughly 35 questions a day at the size it sends. After that it says so and starts again at 5:30 am India time. A smaller `MODEL` in `cloud/wrangler.toml` allows more.
+- The chat always answers. Without the helper it uses `site/tone.js`, a simple reader with fixed word lists and no AI, and labels those answers. With the helper it uses a free AI model within Cloudflare's daily allowance, roughly 35 questions a day at the size it sends, then goes back to the simple reader until 5:30 am India time. A smaller `MODEL` in `cloud/wrangler.toml` allows more.
 
 ## Files
 
