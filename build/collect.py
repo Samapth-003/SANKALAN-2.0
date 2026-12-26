@@ -14,6 +14,8 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'build'))
+from judge import judge
 DATA, HISTORY = ROOT / 'site/data', ROOT / 'history'
 KEEP_DAYS = 7
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -50,6 +52,7 @@ FEEDS = [  # id, page of the site, publisher, address, keep only market items?
     ('trade-brains', 'media', 'Trade Brains', 'https://tradebrains.in/feed/', False),
     ('pulse', 'media', 'Zerodha Pulse', 'https://pulse.zerodha.com/feed.php', False),
 ]
+CHECKERS = [('alt-news', '', 'Alt News', 'https://www.altnews.in/feed/', False), ('snopes', '', 'Snopes', 'https://www.snopes.com/feed/', False)]   # fact-checkers, used only to catch false stories
 MARKET = re.compile(r'\b(oil|crude|brent|opec|gas|lng|tariffs?|sanction\w*|trade|export\w*|import\w*|econom\w+|inflation|interest rates?|central bank|currenc\w+|dollar|yuan|rupee|bonds?|'
                     r'stocks?|markets?|bank\w*|chips?|semiconductors?|rare earths?|offshor\w+|outsourc\w+|visas?|h-1b|india\w*|hormuz|red sea|houthi\w*|iran\w*|israel\w*|'
                     r'missiles?|strikes?|ceasefire|truce|war|nuclear|shipping|tankers?|ukrain\w+|russia\w*|taiwan\w*|china|chinese|billion)\b', re.I)
@@ -278,6 +281,7 @@ def main():
         state = pool.submit(lambda: json.loads(get('https://www.nseindia.in/api/marketStatus')))
         stocks = pool.submit(lambda: json.loads(get('https://www.nseindia.in/api/live-analysis-stocksTraded'))['total']['data'])
         quotes = list(pool.map(quote, QUOTES))
+        checked = list(pool.map(read_feed, CHECKERS))
         for fid, items, err in pool.map(read_feed, FEEDS):
             got += items
             if err: errors[fid] = err
@@ -290,6 +294,11 @@ def main():
     _, cgot, err = nse.result()
     if err: errors['nse'] = err
     citems, cnew, cupd = merge(comp['items'], filter(dated, cgot), ('subject', 'text'))
+    # fact-checks of the last 30 days, then sort every story
+    checks = {c['url']: c for c in news.get('checks', []) if at(c) > NOW - timedelta(days=30)}
+    for fid, found, err in checked:
+        if err: errors[fid] = err
+        for c in found: checks.setdefault(c['url'], {k: c[k] for k in ('source', 'title', 'text', 'url', 'time') if k in c} | {'seen': STAMP})
     # prices
     qs = []
     for label, q, err in quotes:
@@ -315,7 +324,7 @@ def main():
     # write
     keep = lambda d: sorted((x for x in d.values() if at(x) > limit), key=lambda x: (at(x), x['id']), reverse=True)
     for x in citems.values(): x['day'], x['part'] = session(x, holidays)
-    save('news.json', {'updated': STAMP}, keep(items)); save('company.json', {'updated': STAMP}, keep(citems)); save('market.json', market)
+    save('news.json', {'updated': STAMP, 'checks': list(checks.values())}, judge(keep(items), checks.values(), NOW, at)); save('company.json', {'updated': STAMP}, keep(citems)); save('market.json', market)
     changed = new + upd + cnew + cupd
     with open(HISTORY / f'{NOW:%Y-%m}.jsonl', 'a', encoding='utf-8') as f:
         for x in changed: f.write(json.dumps({**x, 'run': STAMP}, ensure_ascii=False) + '\n')

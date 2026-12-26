@@ -23,6 +23,17 @@ New information is online about a minute or two after a run starts. The timetabl
 
 GitHub can also run on its own schedule, but it starts those runs late and skips many. The workflow keeps that schedule only as a safety net.
 
+## How stories are sorted
+
+The panel on the first page counts every news story of the last 7 days. `build/judge.py` sorts them by fixed rules, without AI:
+
+- **Published:** touches one of our topics, and comes from an official or established source or from two publishers.
+- **Need a look:** touches a topic, but only one less certain source reports it.
+- **Likely fake:** Alt News or Snopes disputes a similar claim, or the story has several warning signs, such as pressure to share it or clickbait wording. This is a warning, not proof.
+- **Other:** touches no topic, repeats a published story, or was hidden in this browser.
+
+Topics and the trust in each publisher are in `build/topics.json`. Edit that file to change what matters to the team.
+
 ## Set it up
 
 Both services are free and need no payment card.
@@ -46,8 +57,9 @@ Never put the key in a file here, in the site, or in a chat.
 
 - `site/`: the pages, with no build step. `config.js` has the settings.
 - `build/collect.py`: one extraction. Python only, no packages.
+- `build/judge.py` and `build/topics.json`: how stories are sorted.
 - `build/build_data.py`: rebuilds `members.json` (company sizes and indices) and `sources.json` from the Excel workbooks. Needs openpyxl.
 - `cloud/`: the helper for the timetable, the button and the chat.
 - `.github/workflows/extract.yml`: what GitHub runs.
 
-On your own computer: `python3 build/collect.py`, then `python3 -m http.server -d site 8000`, then open http://localhost:8000. Tests: `node --test tests/*.mjs`.
+On your own computer: `python3 build/collect.py`, then `python3 -m http.server -d site 8000`, then open http://localhost:8000. Tests: `node --test tests/*.mjs` and `python3 tests/test_judge.py`.

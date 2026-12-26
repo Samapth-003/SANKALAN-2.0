@@ -22,10 +22,10 @@ const chips = (list, val, key) => list.map(([v, l, off]) => `<button class="chip
 
 // ---------- remembered in this browser ----------
 const KEY = 'sankalan-v2';
-const st = {watch: [], country: '', topic: '', body: '', outlet: '', day: '', scope: 'foreign', chat: [], draft: ''};
+const st = {watch: [], country: '', topic: '', body: '', outlet: '', day: '', scope: 'foreign', chat: [], draft: '', choice: {}};
 try { Object.assign(st, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch {}
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch {} };
-let shown = 40, view = '', cap = '';
+let shown = 40, view = '', cap = '', part = '';
 
 // ---------- one extracted item ----------
 const lastRun = () => D.runs[0]?.time, first = () => D.runs.length < 2;
@@ -76,14 +76,39 @@ main.addEventListener('toggle', async e => {
   el.lastElementChild.innerHTML = [...m].map(([b, l]) => `<div><b>${esc(b)}</b><br>${l.map(s => `<a href="${web(s.url)}" target="_blank" rel="noopener">${esc(s.page)}</a>`).join('')}</div>`).join('');
 }, true);
 
+// ---------- the panel: which collected stories matter ----------
+const GROUPS = {published: ['published', ['published']], check: ['need a look', ['unsure']], fake: ['likely fake', ['fake']], other: ['other subjects, repeats or hidden', ['off_topic', 'repeat', 'hidden']]};
+const sorted = x => st.choice[x.id] || x.sort;
+function panel(on) {
+  const all = D.news.items.filter(x => x.sort), n = Object.fromEntries(Object.entries(GROUPS).map(([k, [, l]]) => [k, all.filter(x => l.includes(sorted(x))).length]));
+  if (!all.length) return '';
+  return `<section class="panel" aria-label="How the collected stories were sorted"><div class="wrap"><h2>${n.published.toLocaleString('en-IN')} of ${count(all.length, 'story', 'stories')} matter to our team</h2>
+    <div class="split">${Object.entries(GROUPS).map(([k, [l]]) => `<a href="#stories/${k}" class="${k}${n[k] ? '' : ' none'}" style="flex-grow:${n[k]}"${on === k ? ' aria-current="true"' : ''}><i></i><b>${n[k]}</b>${l}</a>`).join('')}</div>
+    <p>Every news story collected in the last 7 days, sorted ${both(D.news.updated)}.</p></div></section>`;
+}
+const storyItem = x => { const now = sorted(x), mine = st.choice[x.id]; return newsItem(x).replace('</article>', `<p class="why">${mine ? (mine === 'hidden' ? 'You hid this story.' : 'You published this story.') + ' ' : ''}${x.why.map(w => esc(w) + '.').join(' ')}${x.check ? ` <a href="${web(x.check)}" target="_blank" rel="noopener">Read the fact-check</a>` : ''}${x.also.length ? ` Also at ${x.also.map(([w, u]) => `<a href="${web(u)}" target="_blank" rel="noopener">${esc(w)}</a>`).join(', ')}.` : ''}
+  <button class="star" data-pick="${esc(x.id)}" data-as="${mine ? '' : now === 'published' ? 'hidden' : 'published'}">${mine ? 'Undo' : now === 'published' ? 'Hide' : 'Publish'}</button></p></article>`); };
+
 // ---------- pages ----------
 const news = page => D.news.items.filter(x => x.page === page);
 const tally = (items, f) => { const n = {}; for (const x of items) for (const k of f(x)) n[k] = (n[k] || 0) + 1; return Object.entries(n).sort((a, b) => b[1] - a[1]); };
 const pages = {
+  stories() {
+    const k = part || 'published', [name, sorts] = GROUPS[k], hit = D.news.items.filter(x => sorts.includes(sorted(x)));
+    const about = {published: 'These touch one of our topics, and come from an official or established source or from two sources.', check: 'These touch one of our topics, but only one less certain source reports them. Read them before you rely on them.',
+      fake: 'These touch one of our topics, but a fact-checker disputes a similar claim or they show several warning signs. This is a warning, not proof.', other: 'These touch none of our topics, repeat a story already published, or were hidden by you.'}[k];
+    return `${panel(k)}<h1>${{published: 'Stories that matter', check: 'Stories that need a look', fake: 'Likely fake stories', other: 'Other subjects, repeats and hidden'}[k]}</h1><p class="lead">${about}</p>
+      ${list(hit, storyItem).replace('Nothing extracted here in the last 7 days.', k === 'fake' ? 'No collected story looks fake.' : 'No stories here.')}
+      <details><summary>How stories are sorted</summary><p class="lead">A program sorts each story by fixed rules. It does not use AI, and it cannot prove that a story is true or false.</p><ul class="rules">
+      <li><b>Our topics.</b> Indian markets, index companies, other companies we follow, RBI and interest rates, the economy, rules and policy, commodities, oil and world events. A story counts when it uses a word on the topic list.</li>
+      <li><b>Published.</b> Official bodies and established news sources count on their own. Other sources need a second publisher with the same story.</li>
+      <li><b>Likely fake.</b> Alt News or Snopes disputes a similar claim, or the story has several warning signs: pressure to share it, clickbait wording, shouting headlines or no publication time.</li>
+      <li><b>Your choices.</b> Hide and Publish change the count only in this browser.</li></ul></details>`;
+  },
   foreign() {
     const b = byQuote['Brent crude'], all = news('foreign'), hit = all.filter(x => (!st.country || x.countries.includes(st.country)) && (!st.topic || x.topics.includes(st.topic)));
     const oil = group('oil').filter(q => q !== b), bond = group('bond');
-    return `<h1>Foreign policy and world markets</h1><div class="front"><section>${b ? `<h2>Brent crude oil</h2><div class="price"><span class="big">${show(b)}</span><b>${move(b)}</b><span class="mute">a barrel</span></div>
+    return `${panel()}<h1>Foreign policy and world markets</h1><div class="front"><section>${b ? `<h2>Brent crude oil</h2><div class="price"><span class="big">${show(b)}</span><b>${move(b)}</b><span class="mute">a barrel</span></div>
       <p class="stamp">Extracted ${both(b.seen)}. Price as of ${both(b.time)}.</p>${svg(b, 'chart', true)}` : '<p class="empty">The Brent price has not been extracted yet.</p>'}</section>
       <section>${table('Bond yields', bond)}</section></div>
       <div class="three"><section>${table('Currency values', group('fx'))}</section><section>${table('World markets', group('world'))}<div style="margin-top:28px">${table('Other commodities', oil)}</div></section></div>
@@ -226,7 +251,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty('--mast', ma
 // ---------- drawing and moving between pages ----------
 const still = matchMedia('(prefers-reduced-motion:reduce)');
 function draw() {
-  const [h, c] = location.hash.slice(1).split('/'); view = pages[h] ? h : 'foreign'; cap = INDEX[view] && SIZE[c] ? c : '';
+  const [h, c] = location.hash.slice(1).split('/'); view = pages[h] ? h : 'foreign'; cap = INDEX[view] && SIZE[c] ? c : ''; part = view === 'stories' && GROUPS[c] ? c : '';
   main.innerHTML = pages[view]();
   for (const a of bar.querySelectorAll('a')) a.toggleAttribute('aria-current', a.hash === '#' + view + (cap && a.closest('.drop') ? '/' + cap : ''));
   const a = bar.querySelector(`a[href="#${view}"]`), r = a.getBoundingClientRect(), w = bar.getBoundingClientRect(); if (r.left < w.left || r.right > w.right) bar.scrollLeft += r.left - w.left - 40;
@@ -237,7 +262,7 @@ function draw() {
 const scope = () => { const n = scopeItems(st.scope).length; $('#scopen').textContent = `${count(n, 'item')} extracted in the last 7 days.${n > 50 ? ' Each answer reads the 50 closest to your question.' : ''}`; };
 const go = (fn, top) => { const f = () => { fn(); if (top) scrollTo(0, 0); }; document.startViewTransition && !still.matches ? document.startViewTransition(f) : f(); };
 function redraw() { const y = scrollY; go(() => { draw(); scrollTo(0, y); }); }
-addEventListener('hashchange', () => { shown = 40; stop?.abort(); go(draw, true); });
+addEventListener('hashchange', () => { shown = 40; stop?.abort(); go(draw, view !== 'stories' || !location.hash.startsWith('#stories')); });
 
 main.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
@@ -246,6 +271,7 @@ main.addEventListener('click', e => {
   else if (d.watch) { const i = st.watch.indexOf(d.watch); i < 0 ? st.watch.push(d.watch) : st.watch.splice(i, 1); keep();
     if (view === 'watchlist') redraw(); else for (const x of main.querySelectorAll('[data-watch]')) if (x.dataset.watch === d.watch) { x.textContent = i < 0 ? 'Watching' : 'Watch'; x.setAttribute('aria-pressed', i < 0); } }
   else if (d.add) { if (!st.watch.includes(d.add)) st.watch.unshift(d.add); keep(); redraw(); }
+  else if (d.pick) { if (d.as) st.choice[d.pick] = d.as; else delete st.choice[d.pick]; keep(); redraw(); }
   else if ('ask' in d) ask(b.textContent);
   else if ('clearchat' in d) { st.chat = []; keep(); redraw(); }
 });

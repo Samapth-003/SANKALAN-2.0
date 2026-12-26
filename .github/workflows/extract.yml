@@ -10,7 +10,7 @@ on:
     - cron: "17 * * * *"
   push:
     branches: [main]
-    paths: ["site/**", "build/collect.py", ".github/workflows/extract.yml"]
+    paths: ["site/**", "build/*", ".github/workflows/extract.yml"]
 permissions:
   contents: write                 # to save on the data branch
   pages: write
