@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 globalThis.self = globalThis;
 await import('../site/tone.js');
-const {read, words, match, asksTrade, answer} = globalThis.TONE;
+const {read, words, match, asksTrade, answer, layout} = globalThis.TONE;
 const is = (label, ...l) => { for (const t of l) assert.equal(read(t).label, label, t + ' ' + JSON.stringify(read(t))); };
 
 test('clear wording', () => {
@@ -33,7 +33,17 @@ test('no predictions or trades', () => {
 test('counts and item numbers', () => {
   const l = ['Shares rally', 'Profit jumps', 'War fears rise', 'RBI Bulletin'].map(title => ({name: 'Mint', title}));
   const a = answer('What is the overall sentiment?', l);
-  assert.match(a, /2 positive, 1 negative and 1 neutral, from 4 items/); assert.match(a, /\[3\]/);
-  assert.match(answer('Which items are the most negative?', l), /War fears rise \[3\]/);
+  assert.match(a, /2 positive, 1 negative and 1 neutral, from 4 items/); assert.match(a, /^Negative \| 3 \| War fears rise \| /m);
+  assert.match(answer('Which items are the most negative?', l), /^Negative \| 3 \| War fears rise/m);
   assert.match(answer('Compare the sources', l), /\*\*Mint:\*\*.*2 positive, 1 negative, 1 neutral/);
+});
+test('one story per line, whatever the AI writes', () => {
+  const g = layout('Mostly negative: 1 positive, 2 negative.\nNegative | 2 | Ship attacks rise | "attacks"\n- **Positive** | [3] | Truce extended | "truce"\nNegative | 5 | Oil slips');
+  assert.deepEqual(g.map(b => b.label || b.kind), ['text', 'positive', 'negative']);
+  assert.deepEqual(g[2].items.map(x => [x.n, x.text, x.why]), [[2, 'Ship attacks rise', '"attacks"'], [5, 'Oil slips', '']]);
+  const old = layout('- Mild positive, commodities: gold rising [19], silver gaining [30], zinc gaining [29] and copper gaining [32]. Each is paired with a caution, such as weak demand limiting zinc\'s upside [29] or a mine suspension behind copper\'s rise [32], so they are mixed.\n- Positive, diplomacy: Trump saying there are "no immediate plans" [37] [39], and Ukrainians enjoying calm during the ceasefire [23]. Item [23] is positive only for the calm.');
+  assert.deepEqual(old.map(b => b.kind), ['head', 'list', 'head', 'list']);
+  assert.deepEqual(old[1].items.slice(0, 4), ['Gold rising [19]', 'Silver gaining [30]', 'Zinc gaining [29]', 'Copper gaining [32].']);
+  assert.deepEqual(old[3].items, ['Trump saying there are "no immediate plans" [37] [39]', 'Ukrainians enjoying calm during the ceasefire [23].', 'Item [23] is positive only for the calm.']);
+  assert.deepEqual(layout('I only read sentiment.').map(b => b.kind), ['text']);
 });
