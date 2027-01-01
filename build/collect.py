@@ -40,8 +40,8 @@ FEEDS = [  # id, page of the site, publisher, address, keep only market items?
     ('oil', 'foreign', 'Investing.com', INV + 'news_11.rss', False),
     ('world-economy', 'foreign', 'Investing.com', INV + 'news_14.rss', False),
     ('forex', 'foreign', 'Investing.com', INV + 'news_1.rss', False),
-    ('rbi', 'government', 'Reserve Bank of India', 'https://www.rbi.org.in/pressreleases_rss.xml', False),
-    ('rbi-rules', 'government', 'Reserve Bank of India', 'https://www.rbi.org.in/notifications_rss.xml', False),
+    ('rbi', 'government', 'Reserve Bank of India', 'https://www.rbi.org.in/press-releases', False),
+    ('rbi-rules', 'government', 'Reserve Bank of India', 'https://www.rbi.org.in/notifications/index-to-rbi-circulars', False),
     ('sebi', 'government', 'SEBI', 'https://www.sebi.gov.in/sebirss.xml', False),
     ('pib', 'government', 'Press Information Bureau', 'https://www.pib.gov.in/RssMain.aspx?ModId=6&reg=3&lang=1', False),
     ('bs-markets', 'media', 'Business Standard', BS + 'markets-106.rss', False),
@@ -126,16 +126,63 @@ def when(s):
 def tags(table, text, flags=0):
     return [name for name, pat in table if re.search(pat, text, flags)]
 
+# ---------- Reserve Bank of India ----------
+RBI = 'https://www.rbi.org.in/'
+def rbi_state(page):
+    """The data an RBI page carries for its own display: the `body` of each block. RBI stopped its RSS feeds on 1 January 2027."""
+    m = re.search(r'<script id="ng-state"[^>]*>(.*?)</script>', page, re.S)
+    if not m: raise ValueError('RBI page layout changed: no page data')
+    return [v['body'] for v in json.loads(m[1]).values() if isinstance(v, dict) and isinstance(v.get('body'), dict)]
+
+def rbi_rows(page):
+    """(title, link, no text, date) of each item listed on a page, or in What's New on the home page."""
+    rows = []
+    for b in rbi_state(page):
+        rows += b.get('items') or []
+        for w in b.get('sections') or []: rows += ((w.get('data') or {}).get('whatsNew') or {}).get('items') or []
+    out = []
+    for i in rows:
+        link = (i.get('slug') or i.get('url') or '').lstrip('/')
+        try: day = datetime.strptime(i['date'], '%d %B %Y').date().isoformat()      # the hour RBI gives is often a filler, so only the day is used
+        except (KeyError, TypeError, ValueError): day = (i.get('date_iso') or i.get('date') or '')[:10]
+        if link.startswith(('press-releases/', 'notifications/')): out.append((i.get('title'), RBI + link, None, day))
+    return out
+
+def read_rbi(fid, addr):
+    page = lambda url: rbi_rows(get(url).decode('utf-8', 'replace'))
+    if fid == 'rbi-rules':                                                        # no one list has every notification
+        return [r for url in (addr, RBI + 'notifications/master-directions', RBI) for r in page(url) if '/notifications/' in r[1]]
+    first = not any(x['id'].startswith(addr + '/') for x in load('news.json', {'items': []})['items'])
+    limit, out = (NOW - timedelta(days=KEEP_DAYS if first else 2)).date().isoformat(), []
+    for n in range(1, 13 if first else 5):                                        # ten a page, not in order within a day
+        rows = page(addr + (f'?page={n}' if n > 1 else ''))
+        out += rows
+        if not rows or min(r[3] for r in rows) < limit: break
+    return out
+
+def rbi_moved(old, got):
+    """Items stored under RBI's old addresses take the new address of the same item, so nothing shows twice."""
+    key = lambda x: (x['feed'], re.sub(r'\W+', '', x['title'].lower()))
+    near = lambda a, b: abs((at(a) - at(b)).total_seconds()) < 2 * 86400           # RBI moved some dates by a day
+    known, new = {x['id'] for x in old}, {}
+    for x in got:
+        if x['feed'] in ('rbi', 'rbi-rules') and x['id'] not in known: new.setdefault(key(x), []).append({**x, 'seen': STAMP})
+    for x in old:
+        if x['feed'] in ('rbi', 'rbi-rules') and '.aspx' in x['id']:
+            same = next((n for n in new.get(key(x), []) if near(x, n)), None)
+            if same: new[key(x)].remove(same); x['id'] = x['url'] = same['id']
+
 # ---------- news feeds ----------
 def read_feed(feed):
     fid, page, who, addr, strict = feed
     try:
-        body, out = get(addr), []
-        if fid == 'us-register':
-            raw = [(r['title'], r['html_url'], r.get('abstract'), r['publication_date']) for r in json.loads(body)['results']]
+        out = []
+        if fid in ('rbi', 'rbi-rules'): raw = read_rbi(fid, addr)
+        elif fid == 'us-register':
+            raw = [(r['title'], r['html_url'], r.get('abstract'), r['publication_date']) for r in json.loads(get(addr))['results']]
         else:
             raw = [(i.findtext('title'), i.findtext('link'), i.findtext('description'), i.findtext('pubDate'))
-                   for i in ET.fromstring(body.decode('utf-8-sig').strip()).iter('item')]
+                   for i in ET.fromstring(get(addr).decode('utf-8-sig').strip()).iter('item')]
         for title, link, text, pub in raw:
             title, link = clean(title), (link or '').strip().split('#')[0].split('?at_medium')[0]
             text = '' if fid in ('rbi', 'rbi-rules', 'oil', 'world-economy', 'forex') else clean(text)
@@ -152,7 +199,7 @@ def read_feed(feed):
             if d:
                 d = d.astimezone(IST)
                 x['time'] = d.isoformat(timespec='seconds')
-                if fid in ('us-register', 'sebi'): x['time'] = x['time'][:10]      # these give a date only
+                if fid in ('us-register', 'sebi', 'rbi', 'rbi-rules'): x['time'] = x['time'][:10]      # these give a date only
             if page == 'foreign':
                 x['countries'] = tags(COUNTRIES, hay) or (['United States'] if fid in ('white-house', 'us-register', 'fed') else ['Europe'] if fid == 'ecb' else [])
                 if fid in ('white-house', 'us-register', 'fed') and 'United States' not in x['countries']: x['countries'].insert(0, 'United States')
@@ -243,12 +290,21 @@ def quote(q):
     except Exception as e: return label, None, f'{type(e).__name__}: {e}'[:160]
 
 def rbi_rates():
-    """Policy rates, as printed on the RBI home page."""
-    t = clean(re.sub(r'<(script|style).*?</\1>', ' ', get('https://www.rbi.org.in/').decode('utf-8', 'replace'), flags=re.S), 10 ** 6)
-    t = t[t.index('Policy Repo Rate'):]
-    pick = lambda name: (m := re.search(re.escape(name) + r' : ([\d.]+)%', t)) and float(m[1])
-    out = dict(rates=[[n, pick(n)] for n in ('Policy Repo Rate', 'Standing Deposit Facility Rate', 'Marginal Standing Facility Rate', 'Bank Rate', 'CRR', 'SLR') if pick(n)], seen=STAMP, url='https://www.rbi.org.in/')
-    return out
+    """Policy rates, as printed on the RBI home page. Raises when there are none, so the last good rates stay and the run records the error."""
+    return dict(rates=rbi_rate_rows(get(RBI).decode('utf-8', 'replace')), seen=STAMP, url=RBI)
+
+def rbi_rate_rows(page):
+    found = {}
+    for b in rbi_state(page):
+        for w in b.get('sections') or []:
+            if w.get('widget') == 'current_rates':
+                for tab in w['data']['tabs']:
+                    for row in tab.get('rows') or []:
+                        m = re.fullmatch(r'([\d.]+)%', str(row['value']).strip())
+                        if m: found[re.sub(r' \([A-Z]+\)', '', row['label'])] = float(m[1])
+    rates = [[n, found[n]] for n in ('Policy Repo Rate', 'Standing Deposit Facility Rate', 'Marginal Standing Facility Rate', 'Bank Rate', 'CRR', 'SLR') if n in found]
+    if not rates: raise ValueError('no policy rates on the RBI home page')
+    return rates
 
 # ---------- timetable ----------
 def every(now, holidays):
@@ -307,6 +363,7 @@ def main():
     dated = lambda x: not x.get('time') or at({**x, 'seen': STAMP}) > limit
     once = {}                                                   # two feeds of one publisher can carry the same story
     for x in got: once.setdefault(x['id'], x)
+    rbi_moved(news['items'], once.values())
     items, new, upd = merge(news['items'], filter(dated, once.values()), ('title', 'text'))
     _, cgot, err = nse.result()
     if err: errors['nse'] = err
